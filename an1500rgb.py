@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-or-later
 """Control the RGB strip on a WD_BLACK AN1500 NVMe add-in card from Linux.
 
 The AN1500's lighting is an ENE controller sitting behind the card's Marvell
@@ -29,6 +30,7 @@ import ctypes
 import fcntl
 import os
 import sys
+import time
 
 NVME_IOCTL_ADMIN_CMD = 0xC0484E41  # _IOWR('N', 0x41, struct nvme_passthru_cmd)
 OP_SB_WRITE = 0xC7
@@ -43,8 +45,27 @@ REG_E0F2 = 0xE0F2       # single-byte control (purpose not yet confirmed)
 REG_APPLY = 0xE0A0      # 0x01 = apply; 0xAA = save to the controller's flash (never used here)
 REG_WDT = 0x0606
 LED_COUNT = 16
+MODE_OFF = 0x00
 MODE_STATIC = 0x01
 MODE_RAINBOW = 0x05     # the card's factory default
+# Effect IDs from the ENE Azeroth HAL's effect table (the same 13 that WD_BLACK
+# Dashboard offers). True = the effect uses the colour registers.
+EFFECTS = {
+    "static": (0x01, True),
+    "breathing": (0x02, True),
+    "strobing": (0x03, True),
+    "color-cycle": (0x04, False),
+    "rainbow": (0x05, False),
+    "breathing-rainbow": (0x06, False),
+    "comet": (0x07, True),
+    "comet-rainbow": (0x08, False),
+    "moving-flash": (0x09, True),
+    "flash-and-dash": (0x0A, False),
+    "wave": (0x0B, False),
+    "glowing-yoyo": (0x0C, False),
+    "starry-night": (0x0D, False),
+}
+SPEED_FASTEST, SPEED_NORMAL, SPEED_SLOWEST = 0x00, 0x02, 0x04
 # The chip stores each LED as R, B, G (same as ENE DRAM controllers). LED 0 is the
 # end of the strip farthest from the PCIe bracket.
 
@@ -164,10 +185,11 @@ class AN1500:
         flat = b"".join(bytes((r, b, g)) for r, g, b in colors)
         self.write_regs(REG_COLORS + offset * 3, flat)
 
-    def set_mode(self, mode):
-        """Select a built-in effect (MODE_STATIC shows the colour registers as-is)."""
+    def set_mode(self, mode, speed=SPEED_NORMAL, reverse=False):
+        """Select a built-in effect. Block layout follows ENE's: [0] direct, [1] mode,
+        [2] speed (0 fastest .. 4 slowest), [3] direction, [15] = 1."""
         block = bytearray(16)
-        block[1], block[15] = mode, 1
+        block[1], block[2], block[3], block[15] = mode, speed, int(reverse), 1
         self.write_regs(REG_EFFECT, block)
 
     def apply(self):
@@ -195,6 +217,14 @@ def main():
     sc.add_argument("colors", nargs="+", help="RRGGBB values; one value fills the strip, "
                     "fewer than 16 are stretched evenly along it")
     sub.add_parser("rainbow", help="return to the factory rainbow effect")
+    ef = sub.add_parser("effect", help="run a built-in effect")
+    ef.add_argument("name", choices=list(EFFECTS) + ["off"])
+    ef.add_argument("colors", nargs="*", help="RRGGBB values for effects that use colour")
+    ef.add_argument("--speed", type=int, choices=range(5), default=SPEED_NORMAL,
+                    help="0 fastest .. 4 slowest (default 2)")
+    ef.add_argument("--reverse", action="store_true", help="reverse the direction")
+    dm = sub.add_parser("demo", help="show each effect in turn")
+    dm.add_argument("--seconds", type=float, default=6)
     args = p.parse_args()
 
     dev = AN1500(args.dev, args.dry_run, args.verbose)
@@ -222,6 +252,23 @@ def main():
         elif args.action == "rainbow":
             dev.set_mode(MODE_RAINBOW)
             dev.apply()
+        elif args.action == "effect":
+            cols = [parse_color(c) for c in args.colors]
+            if None in cols:
+                p.error("colours must be 6 hex digits")
+            if cols:
+                cols = [tuple(c) for c in cols[:LED_COUNT]]
+                dev.set_colors([cols[i * len(cols) // LED_COUNT] for i in range(LED_COUNT)])
+            mode = MODE_OFF if args.name == "off" else EFFECTS[args.name][0]
+            dev.set_mode(mode, args.speed, args.reverse)
+            dev.apply()
+        elif args.action == "demo":
+            dev.set_colors([(255, 0, 0)] * 8 + [(0, 80, 255)] * 8)
+            for name, (mode, _) in EFFECTS.items():
+                print(f"{mode:2d} {name}", flush=True)
+                dev.set_mode(mode)
+                dev.apply()
+                time.sleep(args.seconds)
     finally:
         dev.close()
 

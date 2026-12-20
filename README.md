@@ -16,6 +16,8 @@ sudo ./an1500rgb.py dump                       # effect block and the 16 LED col
 sudo ./an1500rgb.py set ff0000                 # whole strip red
 sudo ./an1500rgb.py set ff0000 00ff00 0000ff   # three bands, stretched across 16 LEDs
 sudo ./an1500rgb.py rainbow                    # back to the factory effect
+sudo ./an1500rgb.py effect comet ff0000 --speed 1 --reverse
+sudo ./an1500rgb.py demo                       # cycle through all 13 effects
 sudo ./an1500rgb.py --dry-run set 00ff00       # print the NVMe commands without sending them
 ```
 
@@ -76,11 +78,34 @@ A register write is: set address, then 15-byte blocks, then a 2-byte or 1-byte w
 | Register | Size | Meaning |
 |---|---|---|
 | `0xE438` | 48 | LED colours, 16 LEDs × 3 bytes, stored **R, B, G** |
-| `0xE060` | 16 | Effect block. Byte 1 = mode (`0x01` static, `0x05` rainbow), byte 15 = `0x01` when written |
+| `0xE060` | 16 | Effect block: byte 0 direct flag, byte 1 effect, byte 2 speed (0 fastest to 4 slowest), byte 3 direction (0 forward, 1 reverse), byte 15 = `0x01` when written |
 | `0xE0A0` | 1 | `0x01` = apply. `0xAA` = save to flash (not used by this tool) |
 | `0xB500` | 7 | Firmware info (read with prime 7, then one 6-byte block) |
 | `0xE0F2` | 1 | Control byte written by WD's software; purpose unknown |
 | `0x0606` | 1 | Watchdog in other ENE parts. A byte read returns NVMe status 0x1 on the tested card |
+
+### Effects
+
+The IDs come from the effect table in ENE's HAL. They are the 13 effects WD_BLACK Dashboard offers, and they follow ENE's usual numbering. Effects marked "colour" use the colour registers; the rest generate their own colours.
+
+| ID | Effect | Uses colour |
+|---|---|---|
+| 0 | Off | |
+| 1 | Static | colour |
+| 2 | Breathing | colour |
+| 3 | Strobing | colour |
+| 4 | Color cycle | |
+| 5 | Rainbow (factory default) | |
+| 6 | Breathing rainbow | |
+| 7 | Comet | colour |
+| 8 | Rainbow comet | |
+| 9 | Moving flash | colour |
+| 10 | Flash and dash | |
+| 11 | Wave | |
+| 12 | Glowing yo-yo | |
+| 13 | Starry night | |
+
+The card accepts and reads back every ID, speed and direction. Only Static and Rainbow have been checked by eye so far.
 
 LED 0 is the end of the strip farthest from the PCIe bracket. The diffuser blends neighbouring LEDs, so separate segments need a dark LED between them.
 
@@ -92,5 +117,9 @@ The protocol comes from static analysis of the ENE "Azeroth" lighting HAL (`AacH
 
 - [x] Firmware info, effect and colour reads
 - [x] Static colours per LED, factory rainbow restore
-- [ ] Other built-in effects (mode numbers beyond 1 and 5 are unmapped)
+- [x] All 13 built-in effects with speed and direction (register writes confirmed; visual check of 11 of them pending)
 - [ ] OpenRGB controller (C++, using the same passthrough)
+
+## License
+
+GPL-2.0-or-later, the same as OpenRGB, so the protocol code can move there freely.
