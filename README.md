@@ -2,7 +2,7 @@
 
 Control the RGB strip on a **WD_BLACK AN1500** NVMe add-in card from Linux, without WD_BLACK Dashboard.
 
-OpenRGB and other tools can't see this strip. Its ENE lighting controller is not on any SMBus the host can reach: it sits behind the card's Marvell 88NR2241 NVMe RAID controller. WD's software tunnels ENE register reads and writes through two vendor-specific NVMe admin commands. This repo documents those commands and provides a small Python tool that sends them via the standard Linux NVMe passthrough ioctl.
+Stock OpenRGB and other tools can't see this strip. Its ENE lighting controller is not on any SMBus the host can reach: it sits behind the card's Marvell 88NR2241 NVMe RAID controller. WD's software tunnels ENE register reads and writes through two vendor-specific NVMe admin commands. This repo documents those commands and provides a small Python tool that sends them via the standard Linux NVMe passthrough ioctl, plus an OpenRGB controller in [`openrgb/`](openrgb/).
 
 Tested on one AN1500 (lighting firmware `70 50 16 01 05 05`), Debian 13 / Proxmox VE 9, kernel 6.17.
 
@@ -105,7 +105,7 @@ The IDs come from the effect table in ENE's HAL. They are the 13 effects WD_BLAC
 | 12 | Glowing yo-yo | |
 | 13 | Starry night | |
 
-The card accepts and reads back every ID, speed and direction. Only Static and Rainbow have been checked by eye so far.
+The card accepts and reads back every ID, speed and direction, and all 13 effects have been checked by eye.
 
 LED 0 is the end of the strip farthest from the PCIe bracket. The diffuser blends neighbouring LEDs, so separate segments need a dark LED between them.
 
@@ -117,8 +117,18 @@ The protocol comes from static analysis of the ENE "Azeroth" lighting HAL (`AacH
 
 - [x] Firmware info, effect and colour reads
 - [x] Static colours per LED, factory rainbow restore
-- [x] All 13 built-in effects with speed and direction (register writes confirmed; visual check of 11 of them pending)
-- [ ] OpenRGB controller (C++, using the same passthrough)
+- [x] All 13 built-in effects with speed and direction, checked by eye
+- [x] OpenRGB controller (Linux, C++), see below
+- [ ] Windows support
+- [ ] Saving the effect to the card's flash
+
+## OpenRGB controller
+
+[`openrgb/`](openrgb/) holds a Linux controller for OpenRGB using the same passthrough. To build it, copy the five files into `Controllers/WDBlackAN1500Controller/` in an OpenRGB source tree (current master) and build as usual; qmake picks them up automatically.
+
+- Detection: matches `WD_BLACK AN1500` in `/sys/class/nvme/*/model` and checks that the lighting controller answers a firmware query. OpenRGB needs write access to `/dev/nvmeN`.
+- Modes: Direct, Off, Breathing, Flashing, Spectrum Cycle, Rainbow, Comet, Chase, Wave, Glowing Yo-Yo and Starry Night, with speed and direction. The rainbow versions of Breathing, Comet and Chase use the random colour option.
+- Tested with OpenRGB master on Debian 13 / Proxmox VE 9.1: detected automatically, and `openrgb --device "WD_BLACK AN1500" --mode Comet --color FF00FF` sets the expected effect.
 
 ## License
 
